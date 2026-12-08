@@ -1,0 +1,28 @@
+# --- Segredos e credenciais ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# --- Go ---
+*.exe
+*.test
+*.out
+/bin/
+/dist/
+vendor/
+
+# --- Assistente (config local) ---
+.claude/
+CLAUDE.md
+
+# --- Editor e sistema ---
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

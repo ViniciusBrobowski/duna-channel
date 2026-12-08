@@ -1,0 +1,3 @@
+# Fim de linha sempre LF no repositório: o CI é Linux, e CRLF quebra scripts
+# de shell e faz o gofmt reclamar.
+* text=auto eol=lf
