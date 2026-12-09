@@ -40,6 +40,26 @@ jobs:
   go:
     name: Testes e análise (Go)
     runs-on: ubuntu-latest
+    # Serviços efêmeros do runner, descartados ao fim do job. Imagens fixadas por digest.
+    services:
+      redis:
+        image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-alpine@sha256:c71e1fed771e837b535e8dc6f54f09b6048190b71e85003d02afc07e6542f0df
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,5 +71,10 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - name: Análise estática (go vet)
         run: go vet ./...
+      # -race liga o detector de corrida; -p 1 roda os pacotes em série (dividem o Redis e o broker).
       - name: Testes (com detector de corrida)
-        run: go test ./... -race -count=1
+        env:
+          # Serviços efêmeros do runner, sem credencial real (guest é o padrão do RabbitMQ).
+          RABBITMQ_URL: amqp://guest:guest@localhost:5672/
+          REDIS_URL: redis://localhost:6379/0
+        run: go test ./... -race -p 1 -count=1 -v
