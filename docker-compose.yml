@@ -1,0 +1,27 @@
+# Ambiente de desenvolvimento LOCAL do duna-channel: só o Redis.
+# O RabbitMQ vem do docker-compose do repositório devops-bob (porta 5672).
+#
+# Subir:    docker compose up -d
+# Derrubar: docker compose down        (mantém os dados)
+# Zerar:    docker compose down -v
+#
+# A porta fica presa em 127.0.0.1: só o seu computador acessa.
+# Persistência AOF: cada escrita vai para o disco (volume), então o saldo que o
+# canal enxerga sobrevive a um reinício do Redis. Imagem fixada por digest.
+
+services:
+  redis:
+    image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  redisdata:
