@@ -1,0 +1,8 @@
+# O contexto de build só precisa de go.mod, go.sum, cmd/ e internal/.
+# Tudo o mais fica de fora: menos dados enviados, cache melhor e nenhum
+# segredo local entra por engano na imagem.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
