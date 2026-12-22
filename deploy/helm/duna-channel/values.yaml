@@ -1,0 +1,53 @@
+# Valores PADRÃO do chart. O que muda entre ambientes (local, OCI) fica em
+# arquivos separados: values-local.yaml, values-oci.yaml.
+
+image:
+  repository: duna-channel
+  # Sem padrão de propósito: cada ambiente escolhe a tag (ou digest) explicitamente.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Nome do canal: vira o nome da fila no RabbitMQ (e a fila de mortas "<canal>.mortas").
+canal: canal-a
+# Routing key escutada na exchange "estoque".
+chave: saldo_alterado
+
+# Ligações. Nenhum segredo vive neste chart: o Secret do RabbitMQ já existe no
+# cluster e é só referenciado por nome (ver README, seção Kubernetes).
+rabbitmq:
+  host: rabbitmq
+  port: 5672
+  vhost: "/"
+  existingSecret: rabbitmq-auth # precisa ter as chaves "user" e "password"
+  userKey: user
+  passwordKey: password
+
+redis:
+  # Sem senha por enquanto (igual ao compose). Se passar a ter, a URL muda para
+  # um Secret, como no RabbitMQ.
+  url: redis://redis:6379/0
+
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+
+# O canal não abre porta nem expõe HTTP: não há Service nem probes HTTP.
+# Se o processo morrer ou a conexão com o RabbitMQ cair, ele encerra com erro e
+# o Kubernetes o reinicia.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]

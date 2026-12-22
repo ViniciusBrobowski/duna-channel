@@ -1,0 +1,5 @@
+# Docker Desktop (Kubernetes de um nó). A imagem vem do Docker local, construída
+# com: docker build -t duna-channel:dev .
+image:
+  tag: dev
+  pullPolicy: IfNotPresent

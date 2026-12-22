@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "duna-channel.fullname" . }}
+  labels:
+    {{- include "duna-channel.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "duna-channel.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "duna-channel.selectorLabels" . | nindent 8 }}
+    spec:
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: channel
+          image: "{{ .Values.image.repository }}:{{ required "defina image.tag no values do ambiente" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: CANAL
+              value: {{ .Values.canal | quote }}
+            - name: CHAVE
+              value: {{ .Values.chave | quote }}
+            - name: REDIS_URL
+              value: {{ .Values.redis.url | quote }}
+            # Usuário e senha vêm do Secret existente. O Kubernetes só expande
+            # $(VAR) para variáveis declaradas ANTES na lista, por isso a ordem.
+            - name: RABBITMQ_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.rabbitmq.existingSecret }}
+                  key: {{ .Values.rabbitmq.userKey }}
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.rabbitmq.existingSecret }}
+                  key: {{ .Values.rabbitmq.passwordKey }}
+            - name: RABBITMQ_URL
+              value: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@{{ .Values.rabbitmq.host }}:{{ .Values.rabbitmq.port }}/{{ .Values.rabbitmq.vhost | trimPrefix "/" | urlquery }}"
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
