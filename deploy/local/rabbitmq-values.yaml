@@ -1,0 +1,17 @@
+# Values do chart groundhog2k/rabbitmq (versão 2.3.11) no ambiente local.
+# Imagem oficial fixada por digest (a mesma do CI).
+# Usuário, senha e erlang cookie NÃO ficam aqui: vêm do Secret "rabbitmq-auth",
+# criado à mão no cluster (ver README desta pasta).
+image:
+  tag: "4-alpine@sha256:c71e1fed771e837b535e8dc6f54f09b6048190b71e85003d02afc07e6542f0df"
+# Init container do chart (prepara o volume). Também fixado por digest.
+initImage:
+  tag: "stable@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
+authentication:
+  existingSecret: rabbitmq-auth
+  user:
+    secretKey: user
+  password:
+    secretKey: password
+  erlangCookie:
+    secretKey: cookie
