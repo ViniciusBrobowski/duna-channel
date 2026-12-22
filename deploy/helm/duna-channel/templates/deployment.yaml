@@ -6,6 +6,13 @@ metadata:
     {{- include "duna-channel.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  # Sobe o pod novo primeiro e só derruba o antigo quando o novo estiver pronto
+  # (readiness). Sem isso a troca de versão derrubaria o canal por alguns segundos.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- include "duna-channel.selectorLabels" . | nindent 6 }}
@@ -43,5 +50,16 @@ spec:
                   key: {{ .Values.rabbitmq.passwordKey }}
             - name: RABBITMQ_URL
               value: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@{{ .Values.rabbitmq.host }}:{{ .Values.rabbitmq.port }}/{{ .Values.rabbitmq.vhost | trimPrefix "/" | urlquery }}"
+          ports:
+            - name: saude
+              containerPort: 8080
+          # Pronto = consumindo da fila e Redis respondendo (ver internal/saude).
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: saude
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
           resources:
             {{- toYaml .Values.resources | nindent 12 }}

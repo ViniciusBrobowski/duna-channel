@@ -6,6 +6,7 @@
 //	REDIS_URL     URL do Redis (obrigatória)
 //	CANAL         nome do canal; vira o nome da fila (padrão "canal-a")
 //	CHAVE         routing key a escutar (padrão "saldo_alterado")
+//	SAUDE_ADDR    endereço do /healthz (padrão ":8080")
 package main
 
 import (
@@ -20,6 +21,7 @@ import (
 
 	"github.com/ViniciusBrobowski/duna-channel/internal/consumidor"
 	"github.com/ViniciusBrobowski/duna-channel/internal/estado"
+	"github.com/ViniciusBrobowski/duna-channel/internal/saude"
 )
 
 func main() {
@@ -53,10 +55,14 @@ func executar() error {
 	ctx, parar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer parar()
 
+	sd := &saude.Saude{Redis: func(c context.Context) error { return rdb.Ping(c).Err() }}
+	sd.Servir(ctx, padrao("SAUDE_ADDR", ":8080"))
+
 	err = consumidor.Rodar(ctx, consumidor.Config{
 		URL:             mqURL,
 		Fila:            canal,
 		ChaveRoteamento: padrao("CHAVE", "saldo_alterado"),
+		Consumindo:      sd.MarcarConsumindo,
 	}, estado.NovoRedis(rdb, canal))
 	if errors.Is(err, context.Canceled) {
 		slog.Info("desligando")

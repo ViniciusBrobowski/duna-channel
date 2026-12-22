@@ -36,7 +36,7 @@ resources:
   limits:
     memory: 64Mi
 
-# O canal não abre porta nem expõe HTTP: não há Service nem probes HTTP.
+# O canal só expõe o /healthz (readiness) na porta 8080; não há Service.
 # Se o processo morrer ou a conexão com o RabbitMQ cair, ele encerra com erro e
 # o Kubernetes o reinicia.
 podSecurityContext:
