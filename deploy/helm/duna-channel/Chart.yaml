@@ -1,0 +1,8 @@
+apiVersion: v2
+name: duna-channel
+description: Canal simulado do Duna Cloud. Consome os avisos de saldo do RabbitMQ e guarda o estado no Redis.
+type: application
+# version: versão do chart (muda quando os templates mudam).
+# appVersion: versão da aplicação (informativa; a imagem é escolhida em image.tag).
+version: 0.1.0
+appVersion: "0.1.0"
