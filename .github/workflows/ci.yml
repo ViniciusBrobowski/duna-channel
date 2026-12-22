@@ -37,29 +37,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # Segurança: os dois jobs abaixo BLOQUEIAM o merge (exit-code 1) para severidade
-  # HIGH ou CRITICAL. Só entram achados com correção disponível (ignore-unfixed),
-  # senão ninguém consegue agir. Alerta (Slack/e-mail) fica para uma fase futura.
-  trivy:
-    name: Trivy (dependências, Dockerfile e chart Helm)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.77.0 # versão do Trivy, fixada de propósito
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,misconfig
-          trivy-config: trivy.yaml # values do chart, para o scan não pular o chart
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-
-  trivy-imagem:
-    name: Trivy (imagem Docker)
+  # Segurança: Trivy e Semgrep vêm da Action do duna-security, que guarda as versões,
+  # as regras e as exceções do time de DevSecOps. BLOQUEIA o merge em HIGH ou CRITICAL.
+  # Para atualizar as regras, suba o hash abaixo (o Dependabot pode abrir esse PR).
+  seguranca:
+    name: Segurança (Trivy e Semgrep)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,27 +49,12 @@ jobs:
           persist-credentials: false
       - name: Construir a imagem
         run: docker build -t duna-channel:ci .
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      - uses: ViniciusBrobowski/duna-security@6e86b64615cb2d4e4c9e09fa3ae638ef54c8e177 # merge do PR #3
         with:
-          version: v0.77.0
-          scan-type: image
-          image-ref: duna-channel:ci
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-
-  semgrep:
-    name: Semgrep (análise estática de código)
-    runs-on: ubuntu-latest
-    # Imagem oficial fixada por tag e digest (1.190.0). Sem login e sem enviar métricas.
-    container:
-      image: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Semgrep
-        run: semgrep scan --config p/golang --config p/security-audit --error --metrics=off .
+          semgrep-registry-rules: "p/golang p/security-audit"
+          # O chart exige image.tag; sem estes values o Trivy PULA o chart sem aviso.
+          trivy-helm-values: deploy/helm/duna-channel/values-local.yaml
+          image: duna-channel:ci
 
   go:
     name: Testes e análise (Go)
