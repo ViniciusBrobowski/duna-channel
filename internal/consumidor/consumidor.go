@@ -32,6 +32,7 @@ type Config struct {
 	ChaveRoteamento string // ex.: "saldo_alterado"
 	Prefetch        int    // quantas mensagens o broker entrega sem ack
 	PausaDeErro     time.Duration
+	Consumindo      func() // opcional: chamado quando começa a consumir (readiness)
 }
 
 func (c Config) comPadroes() Config {
@@ -91,6 +92,9 @@ func Rodar(ctx context.Context, cfg Config, ap Aplicador) error {
 	}
 	fechou := conn.NotifyClose(make(chan *amqp.Error, 1))
 	slog.Info("canal no ar", "fila", cfg.Fila)
+	if cfg.Consumindo != nil {
+		cfg.Consumindo()
+	}
 
 	for {
 		select {
