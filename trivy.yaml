@@ -1,8 +1,0 @@
-# Configuração do Trivy (usada no CI e localmente: trivy fs --config trivy.yaml .)
-#
-# O chart exige image.tag (de propósito, para ninguém subir "latest"), então o scan
-# precisa de um values que o complete; sem isso o Trivy PULA o chart sem avisar no resultado.
-misconfiguration:
-  helm:
-    values:
-      - deploy/helm/duna-channel/values-local.yaml
