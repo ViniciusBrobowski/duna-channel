@@ -1,0 +1,8 @@
+# Values do chart groundhog2k/redis (versão 2.5.5) no ambiente local.
+# Imagem oficial fixada por digest (a mesma do docker-compose e do CI).
+# Sem senha e sem persistência: só para o lab local.
+image:
+  tag: "8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177"
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }
