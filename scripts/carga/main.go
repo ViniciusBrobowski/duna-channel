@@ -13,7 +13,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"math/rand"
 	"os"
 	"os/signal"
 	"sync/atomic"
@@ -53,9 +52,10 @@ func (g *gerador) conectar() error {
 }
 
 func (g *gerador) enviar(ctx context.Context) {
-	p := rand.Intn(g.produtos)
+	g.n++
+	p := int(g.n % int64(g.produtos)) // percorre os produtos em rodízio
 	g.versoes[p]++
-	corpo := fmt.Sprintf(`{"produto_id":%d,"disponivel":%d,"versao":%d}`, 1000+p, rand.Intn(500), g.versoes[p])
+	corpo := fmt.Sprintf(`{"produto_id":%d,"disponivel":%d,"versao":%d}`, 1000+p, g.n%500, g.versoes[p])
 	if g.ch == nil || g.ch.IsClosed() {
 		if err := g.conectar(); err != nil {
 			g.erros.Add(1)
@@ -68,7 +68,7 @@ func (g *gerador) enviar(ctx context.Context) {
 	err := g.ch.PublishWithContext(ctx, "estoque", g.chave, false, false, amqp.Publishing{
 		ContentType:  "application/json",
 		DeliveryMode: amqp.Persistent,
-		MessageId:    fmt.Sprintf("carga-%d-%d", time.Now().UnixNano(), rand.Int63()),
+		MessageId:    fmt.Sprintf("carga-%d-%d", time.Now().UnixNano(), g.n),
 		Body:         []byte(corpo),
 	})
 	if err != nil {
