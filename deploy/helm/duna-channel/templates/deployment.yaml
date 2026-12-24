@@ -5,7 +5,11 @@ metadata:
   labels:
     {{- include "duna-channel.labels" . | nindent 4 }}
 spec:
+  {{- /* Com autoscaling ligado o KEDA/HPA é dono do número de réplicas. Fixar "replicas" aqui
+         faria o Argo CD (selfHeal) derrubar os pods que o autoscaler criou. */}}
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   # Sobe o pod novo primeiro e só derruba o antigo quando o novo estiver pronto
   # (readiness). Sem isso a troca de versão derrubaria o canal por alguns segundos.
   strategy:
