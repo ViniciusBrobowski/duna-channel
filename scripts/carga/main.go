@@ -26,6 +26,7 @@ type gerador struct {
 	chave      string
 	produtos   int
 	versoes    []int64 // versão atual por produto; só a goroutine de envio mexe
+	n          int64   // contador de avisos: escolhe o produto e o saldo, sem aleatoriedade
 	enviadas   atomic.Int64
 	erros      atomic.Int64
 	ultimoErro atomic.Value // string; mostrado no relatório, para o erro não passar em silêncio
