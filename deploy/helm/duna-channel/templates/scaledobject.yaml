@@ -28,14 +28,28 @@ spec:
   minReplicaCount: {{ .Values.autoscaling.minReplicas }}
   maxReplicaCount: {{ .Values.autoscaling.maxReplicas }}
   pollingInterval: {{ .Values.autoscaling.pollingInterval }}
+  {{- with .Values.autoscaling.behavior }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        {{- toYaml . | nindent 8 }}
+  {{- end }}
   triggers:
     - type: rabbitmq
       metadata:
         protocol: http
-        host: {{ .Values.autoscaling.managementHost | quote }}
+        host: {{ default (printf "http://%s.%s.svc.cluster.local:15672/" .Values.rabbitmq.host .Release.Namespace) .Values.autoscaling.managementHost | quote }}
         queueName: {{ .Values.canal | quote }}
         mode: QueueLength
         value: {{ .Values.autoscaling.queueLength | quote }}
       authenticationRef:
         name: {{ include "duna-channel.fullname" . }}-rabbitmq
+    {{- if .Values.autoscaling.cron.enabled }}
+    - type: cron
+      metadata:
+        timezone: {{ .Values.autoscaling.cron.timezone | quote }}
+        start: {{ .Values.autoscaling.cron.start | quote }}
+        end: {{ .Values.autoscaling.cron.end | quote }}
+        desiredReplicas: {{ .Values.autoscaling.cron.desiredReplicas | quote }}
+    {{- end }}
 {{- end }}

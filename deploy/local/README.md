@@ -40,3 +40,18 @@ kubectl -n duna logs deploy/canal-duna-channel   # deve mostrar "canal no ar"
 - Mudou um valor? Edite o arquivo e rode `helm upgrade`. Não use `--set` solto:
   ele não persiste entre upgrades e deixa o cluster diferente do que está no Git.
 - Versões dos charts e digests das imagens: conferir antes de atualizar.
+
+## Gerar carga (rajadas)
+
+`scripts/carga` envia avisos de forma contínua e, de tempos em tempos, uma rajada. Serve para
+ver o autoscaling e o pré-aquecimento reagirem (com o port-forward do RabbitMQ aberto e
+`RABBITMQ_URL` definida):
+
+```powershell
+go run ./scripts/carga -taxa 5 -rajada 300 -cada 60s -duracao 10m
+```
+
+`-taxa` é o fluxo contínuo (avisos/s), `-rajada` o tamanho de cada rajada, `-cada` o intervalo
+entre rajadas, `-duracao 0` roda até Ctrl+C. Cada aviso tem versão maior que a anterior do
+mesmo produto, então o canal aplica todos. Se a conexão cair, o script reconecta.
+

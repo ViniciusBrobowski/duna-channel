@@ -50,9 +50,26 @@ autoscaling:
   queueLength: 10
   # Intervalo de consulta à fila, em segundos.
   pollingInterval: 15
-  # Endereço da API de gerenciamento do RabbitMQ (sem credenciais). Usuário e senha vêm do
-  # mesmo Secret do rabbitmq.existingSecret, por uma TriggerAuthentication.
-  managementHost: "http://rabbitmq:15672/"
+  # Endereço da API de gerenciamento do RabbitMQ, sem credenciais (usuário e senha vêm do
+  # mesmo Secret do rabbitmq.existingSecret, por uma TriggerAuthentication). Vazio = monta
+  # "http://<rabbitmq.host>.<namespace>.svc.cluster.local:15672/". Tem de ser o nome COMPLETO:
+  # o KEDA roda em outro namespace e o nome curto não resolve lá.
+  managementHost: ""
+
+  # Pré-aquecimento por horário: numa janela, garante um mínimo de réplicas ANTES de a fila
+  # encher (um pod leva tempo para subir). O KEDA usa o MAIOR entre este gatilho e o da fila.
+  cron:
+    enabled: false
+    timezone: America/Sao_Paulo
+    # Expressões cron de 5 campos (minuto hora dia-do-mês mês dia-da-semana); início e fim
+    # não podem ser iguais. Ex.: "58 23 * * *" a "10 0 * * *" cobre a virada da meia-noite.
+    start: "58 23 * * *"
+    end: "10 0 * * *"
+    desiredReplicas: 3
+
+  # Velocidade de subida e descida (campo "behavior" do HPA, repassado como está). Vazio = o
+  # padrão do Kubernetes (sobe até dobrar ou +4 pods a cada 15s; desce após 5 min estáveis).
+  behavior: {}
 
 resources:
   requests:
