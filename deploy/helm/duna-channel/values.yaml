@@ -11,6 +11,11 @@ image:
 canal: canal-a
 # Routing key escutada na exchange "estoque".
 chave: saldo_alterado
+# Esperas entre tentativas quando o saldo falha por motivo passageiro (uma fila de espera por
+# item; o número de itens é o número de retries, depois vai para as mortas). ATENÇÃO: mudar
+# estes valores com as filas "<canal>.espera.*" já criadas no broker dá PRECONDITION_FAILED
+# (o TTL é argumento da fila): apague essas filas antes.
+esperas: "1s,5s,30s"
 
 # Ligações. Nenhum segredo vive neste chart: o Secret do RabbitMQ já existe no
 # cluster e é só referenciado por nome (ver README, seção Kubernetes).
