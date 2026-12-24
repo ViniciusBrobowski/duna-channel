@@ -6,6 +6,8 @@
 //	REDIS_URL     URL do Redis (obrigatória)
 //	CANAL         nome do canal; vira o nome da fila (padrão "canal-a")
 //	CHAVE         routing key a escutar (padrão "saldo_alterado")
+//	LENTO         espera antes de processar cada mensagem, ex.: "2s" (padrão: desligado)
+//	DUPLICA       "true" entrega cada mensagem duas vezes (padrão: desligado)
 //	SAUDE_ADDR    endereço do /healthz (padrão ":8080")
 //	ESPERAS       esperas entre tentativas, ex.: "1s,5s,30s" (padrão); cada item é um retry
 package main
@@ -17,6 +19,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -44,6 +47,21 @@ func padrao(chave, valor string) string {
 
 // esperas lê ESPERAS, uma lista de durações separadas por vírgula (ex.: "1s,5s,30s").
 // Vazia: usa o padrão do consumidor. Cada item é uma nova tentativa.
+// defeitos lê os modos de canal com defeito. Vazio ou ausente = desligado.
+func defeitos() (lento time.Duration, duplica bool, err error) {
+	if v := os.Getenv("LENTO"); v != "" {
+		if lento, err = time.ParseDuration(v); err != nil || lento < 0 {
+			return 0, false, fmt.Errorf("LENTO inválida (%q): use uma duração como 2s", v)
+		}
+	}
+	if v := os.Getenv("DUPLICA"); v != "" {
+		if duplica, err = strconv.ParseBool(v); err != nil {
+			return 0, false, fmt.Errorf("DUPLICA inválida (%q): use true ou false", v)
+		}
+	}
+	return lento, duplica, nil
+}
+
 func esperas() ([]time.Duration, error) {
 	bruto := os.Getenv("ESPERAS")
 	if bruto == "" {
@@ -71,6 +89,11 @@ func executar() error {
 		return err
 	}
 
+	lento, duplica, err := defeitos()
+	if err != nil {
+		return err
+	}
+
 	opt, err := redis.ParseURL(redisURL)
 	if err != nil {
 		return err
@@ -90,6 +113,8 @@ func executar() error {
 		ChaveRoteamento: padrao("CHAVE", "saldo_alterado"),
 		Consumindo:      sd.MarcarConsumindo,
 		Esperas:         esp,
+		Lento:           lento,
+		Duplica:         duplica,
 	}, estado.NovoRedis(rdb, canal))
 	if errors.Is(err, context.Canceled) {
 		slog.Info("desligando")
