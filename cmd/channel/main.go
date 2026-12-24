@@ -98,6 +98,7 @@ func executar() error {
 	if err != nil {
 		return err
 	}
+	estado.AjustarTimeouts(opt)
 	rdb := redis.NewClient(opt)
 	defer rdb.Close()
 
