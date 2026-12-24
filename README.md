@@ -21,7 +21,17 @@ gravação rodam num script atômico dentro do Redis.
 |---|---|
 | Aviso aplicado ou ignorado (repetido/antigo) | `ack` |
 | Aviso inválido (JSON quebrado, campos fora do esperado) | `nack` sem devolver: vai para `<fila>.mortas` |
-| Falha passageira (ex.: Redis fora) | `nack` devolvendo à fila, depois de uma pausa |
+| Falha passageira (ex.: Redis fora) | reenvia para `<fila>.espera.<n>` (TTL crescente) e dá `ack` na original; a fila de espera a devolve sozinha |
+| Falha passageira que esgotou as esperas | `nack` sem devolver: vai para `<fila>.mortas` |
+
+### Retry com espera crescente
+Cada falha passageira manda a mensagem para a próxima fila de espera
+(`<fila>.espera.0`, `.1`, `.2`), com o contador no header `x-tentativa`. Por padrão as
+esperas são 1s, 5s e 30s (3 retries, 4 tentativas no total); mude com `ESPERAS="2s,10s"`.
+O consumidor não bloqueia enquanto espera. Reenviar e dar `ack` não é atômico, então uma
+queda no meio pode duplicar a mensagem, o que a idempotência (versão maior vence) absorve.
+O TTL é argumento da fila: mudar `ESPERAS` com as filas já criadas dá `PRECONDITION_FAILED`;
+apague as filas `<fila>.espera.*` antes.
 
 ## Rodar localmente
 O RabbitMQ vem do `docker-compose` do repositório `devops-bob`; o Redis, deste:
@@ -35,8 +45,8 @@ RABBITMQ_URL=amqp://guest:guest@localhost:5672/ REDIS_URL=redis://localhost:6379
 ```
 
 ## Estado
-Consumidor idempotente com Redis. Ainda faltam: retry com espera crescente e os
-modos "lento" e "que duplica".
+Consumidor idempotente com Redis, retry com espera crescente e fila de mortas. Ainda
+faltam os modos "lento" e "que duplica".
 
 ## Regras do repositório
 - Todas as GitHub Actions fixadas por hash de commit (verificado no CI).

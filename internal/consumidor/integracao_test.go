@@ -2,9 +2,11 @@ package consumidor_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,6 +52,9 @@ func novoAmbiente(t *testing.T) *ambiente {
 	t.Cleanup(func() {
 		ch.QueueDelete(fila, false, false, false)
 		ch.QueueDelete(fila+".mortas", false, false, false)
+		for i := 0; i < 3; i++ {
+			ch.QueueDelete(fmt.Sprintf("%s.espera.%d", fila, i), false, false, false)
+		}
 		conn.Close()
 	})
 	return &ambiente{mq: mq, fila: fila, est: estado.NovoRedis(rdb, fila), canal: ch}
@@ -58,13 +63,22 @@ func novoAmbiente(t *testing.T) *ambiente {
 // iniciar sobe o consumidor e espera a fila existir (ele a declara ao iniciar).
 func (a *ambiente) iniciar(t *testing.T) {
 	t.Helper()
+	a.iniciarCom(t, a.est)
+}
+
+// esperasDeTeste: curtas, para os testes de retry não demorarem.
+var esperasDeTeste = []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond}
+
+func (a *ambiente) iniciarCom(t *testing.T, ap consumidor.Aplicador) {
+	t.Helper()
 	ctx, cancelar := context.WithCancel(context.Background())
 	feito := make(chan struct{})
 	go func() {
 		defer close(feito)
 		consumidor.Rodar(ctx, consumidor.Config{
 			URL: a.mq, Fila: a.fila, ChaveRoteamento: a.fila, PausaDeErro: 100 * time.Millisecond,
-		}, a.est)
+			Esperas: esperasDeTeste,
+		}, ap)
 	}()
 	t.Cleanup(func() { cancelar(); <-feito })
 
@@ -162,4 +176,70 @@ func TestConsumidor_AvisoInvalidoVaiParaMortasEOConsumidorSegue(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatal("a mensagem inválida não chegou à fila de mortas")
+}
+
+// falhando simula um Redis instável: falha as primeiras "falhas" chamadas (ou
+// todas, se falhas < 0) e depois delega ao aplicador real.
+type falhando struct {
+	real     consumidor.Aplicador
+	falhas   int32
+	chamadas atomic.Int32
+}
+
+func (f *falhando) Aplicar(ctx context.Context, produtoID, disponivel, versao int64) (bool, error) {
+	n := f.chamadas.Add(1)
+	if f.falhas < 0 || n <= f.falhas {
+		return false, errors.New("redis fora (simulado)")
+	}
+	return f.real.Aplicar(ctx, produtoID, disponivel, versao)
+}
+
+func TestConsumidor_RetryComEsperaAteDarCerto(t *testing.T) {
+	a := novoAmbiente(t)
+	ap := &falhando{real: a.est, falhas: 2}
+	a.iniciarCom(t, ap)
+
+	a.publicar(t, aviso(3, 5, 1))
+	a.esperarVersao(t, 3, 1, 5) // aplicou na 3ª tentativa
+
+	if n := ap.chamadas.Load(); n != 3 {
+		t.Errorf("tentativas = %d; esperava 3 (2 falhas + 1 sucesso)", n)
+	}
+	// Nada ficou nas mortas.
+	time.Sleep(300 * time.Millisecond)
+	q, err := a.canal.QueueDeclarePassive(a.fila+".mortas", true, false, false, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Messages != 0 {
+		t.Errorf("mortas com %d mensagens; esperava 0", q.Messages)
+	}
+}
+
+func TestConsumidor_TentativasEsgotadasVaoParaMortas(t *testing.T) {
+	a := novoAmbiente(t)
+	ap := &falhando{real: a.est, falhas: -1} // sempre falha
+	a.iniciarCom(t, ap)
+
+	a.publicar(t, aviso(4, 1, 1))
+
+	limite := time.Now().Add(5 * time.Second)
+	for time.Now().Before(limite) {
+		m, ok, err := a.canal.Get(a.fila+".mortas", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok {
+			// 1 tentativa inicial + 3 retries (len(esperasDeTeste)).
+			if n := ap.chamadas.Load(); n != 4 {
+				t.Errorf("tentativas = %d; esperava 4", n)
+			}
+			if string(m.Body) != aviso(4, 1, 1) {
+				t.Errorf("corpo nas mortas = %q", m.Body)
+			}
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("a mensagem não chegou à fila de mortas depois de esgotar as tentativas")
 }

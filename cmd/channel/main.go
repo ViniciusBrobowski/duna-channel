@@ -7,15 +7,19 @@
 //	CANAL         nome do canal; vira o nome da fila (padrão "canal-a")
 //	CHAVE         routing key a escutar (padrão "saldo_alterado")
 //	SAUDE_ADDR    endereço do /healthz (padrão ":8080")
+//	ESPERAS       esperas entre tentativas, ex.: "1s,5s,30s" (padrão); cada item é um retry
 package main
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
@@ -38,12 +42,34 @@ func padrao(chave, valor string) string {
 	return valor
 }
 
+// esperas lê ESPERAS, uma lista de durações separadas por vírgula (ex.: "1s,5s,30s").
+// Vazia: usa o padrão do consumidor. Cada item é uma nova tentativa.
+func esperas() ([]time.Duration, error) {
+	bruto := os.Getenv("ESPERAS")
+	if bruto == "" {
+		return nil, nil
+	}
+	var res []time.Duration
+	for _, p := range strings.Split(bruto, ",") {
+		d, err := time.ParseDuration(strings.TrimSpace(p))
+		if err != nil || d <= 0 {
+			return nil, fmt.Errorf("ESPERAS inválida (%q): use durações positivas como 1s,5s,30s", p)
+		}
+		res = append(res, d)
+	}
+	return res, nil
+}
+
 func executar() error {
 	mqURL, redisURL := os.Getenv("RABBITMQ_URL"), os.Getenv("REDIS_URL")
 	if mqURL == "" || redisURL == "" {
 		return errors.New("RABBITMQ_URL e REDIS_URL são obrigatórias")
 	}
 	canal := padrao("CANAL", "canal-a")
+	esp, err := esperas()
+	if err != nil {
+		return err
+	}
 
 	opt, err := redis.ParseURL(redisURL)
 	if err != nil {
@@ -63,6 +89,7 @@ func executar() error {
 		Fila:            canal,
 		ChaveRoteamento: padrao("CHAVE", "saldo_alterado"),
 		Consumindo:      sd.MarcarConsumindo,
+		Esperas:         esp,
 	}, estado.NovoRedis(rdb, canal))
 	if errors.Is(err, context.Canceled) {
 		slog.Info("desligando")
