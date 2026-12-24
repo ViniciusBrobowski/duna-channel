@@ -1,0 +1,41 @@
+{{- if .Values.autoscaling.enabled }}
+# Credenciais da API de gerenciamento do RabbitMQ, lidas do Secret existente (nada no Git).
+# Observação do KEDA: a senha não pode ter caracteres especiais.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ include "duna-channel.fullname" . }}-rabbitmq
+  labels:
+    {{- include "duna-channel.labels" . | nindent 4 }}
+spec:
+  secretTargetRef:
+    - parameter: username
+      name: {{ .Values.rabbitmq.existingSecret }}
+      key: {{ .Values.rabbitmq.userKey }}
+    - parameter: password
+      name: {{ .Values.rabbitmq.existingSecret }}
+      key: {{ .Values.rabbitmq.passwordKey }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "duna-channel.fullname" . }}
+  labels:
+    {{- include "duna-channel.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "duna-channel.fullname" . }}
+  minReplicaCount: {{ .Values.autoscaling.minReplicas }}
+  maxReplicaCount: {{ .Values.autoscaling.maxReplicas }}
+  pollingInterval: {{ .Values.autoscaling.pollingInterval }}
+  triggers:
+    - type: rabbitmq
+      metadata:
+        protocol: http
+        host: {{ .Values.autoscaling.managementHost | quote }}
+        queueName: {{ .Values.canal | quote }}
+        mode: QueueLength
+        value: {{ .Values.autoscaling.queueLength | quote }}
+      authenticationRef:
+        name: {{ include "duna-channel.fullname" . }}-rabbitmq
+{{- end }}
