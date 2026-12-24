@@ -36,6 +36,10 @@ spec:
               value: {{ .Values.chave | quote }}
             - name: ESPERAS
               value: {{ .Values.esperas | quote }}
+            - name: LENTO
+              value: {{ .Values.lento | quote }}
+            - name: DUPLICA
+              value: {{ .Values.duplica | quote }}
             - name: REDIS_URL
               value: {{ .Values.redis.url | quote }}
             # Usuário e senha vêm do Secret existente. O Kubernetes só expande

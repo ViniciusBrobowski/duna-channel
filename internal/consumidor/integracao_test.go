@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -71,14 +72,24 @@ var esperasDeTeste = []time.Duration{50 * time.Millisecond, 100 * time.Milliseco
 
 func (a *ambiente) iniciarCom(t *testing.T, ap consumidor.Aplicador) {
 	t.Helper()
+	a.iniciarConfig(t, ap, nil)
+}
+
+// iniciarConfig é como iniciarCom, mas deixa o teste ajustar a Config (modos de defeito).
+func (a *ambiente) iniciarConfig(t *testing.T, ap consumidor.Aplicador, ajustar func(*consumidor.Config)) {
+	t.Helper()
 	ctx, cancelar := context.WithCancel(context.Background())
 	feito := make(chan struct{})
 	go func() {
 		defer close(feito)
-		consumidor.Rodar(ctx, consumidor.Config{
+		cfg := consumidor.Config{
 			URL: a.mq, Fila: a.fila, ChaveRoteamento: a.fila, PausaDeErro: 100 * time.Millisecond,
 			Esperas: esperasDeTeste,
-		}, ap)
+		}
+		if ajustar != nil {
+			ajustar(&cfg)
+		}
+		consumidor.Rodar(ctx, cfg, ap)
 	}()
 	t.Cleanup(func() { cancelar(); <-feito })
 
@@ -242,4 +253,81 @@ func TestConsumidor_TentativasEsgotadasVaoParaMortas(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("a mensagem não chegou à fila de mortas depois de esgotar as tentativas")
+}
+
+// registrador anota cada chamada ao aplicador real: quando chegou e se aplicou ou ignorou.
+type registrador struct {
+	real     consumidor.Aplicador
+	mu       sync.Mutex
+	chamadas []chamada
+}
+
+type chamada struct {
+	quando   time.Time
+	aplicado bool
+}
+
+func (r *registrador) Aplicar(ctx context.Context, produtoID, disponivel, versao int64) (bool, error) {
+	aplicado, err := r.real.Aplicar(ctx, produtoID, disponivel, versao)
+	r.mu.Lock()
+	r.chamadas = append(r.chamadas, chamada{time.Now(), aplicado})
+	r.mu.Unlock()
+	return aplicado, err
+}
+
+func (r *registrador) copia() []chamada {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]chamada(nil), r.chamadas...)
+}
+
+func TestConsumidor_DuplicaEntregaUmaVezSoEAIdempotenciaAbsorve(t *testing.T) {
+	a := novoAmbiente(t)
+	rec := &registrador{real: a.est}
+	a.iniciarConfig(t, rec, func(c *consumidor.Config) { c.Duplica = true })
+
+	a.publicar(t, aviso(1, 8, 5))
+
+	// Uma mensagem publicada chega duas vezes: a original e a cópia.
+	limite := time.Now().Add(5 * time.Second)
+	for time.Now().Before(limite) && len(rec.copia()) < 2 {
+		time.Sleep(50 * time.Millisecond)
+	}
+	// E para por aí: a cópia não é duplicada de novo (sem laço).
+	time.Sleep(500 * time.Millisecond)
+	c := rec.copia()
+	if len(c) != 2 {
+		t.Fatalf("o aplicador foi chamado %d vezes; esperava exatamente 2 (original e cópia)", len(c))
+	}
+	if !c[0].aplicado || c[1].aplicado {
+		t.Errorf("aplicado = %v e %v; esperava true (original) e false (cópia ignorada)", c[0].aplicado, c[1].aplicado)
+	}
+	a.esperarVersao(t, 1, 5, 8)
+
+	q, err := a.canal.QueueDeclarePassive(a.fila, true, false, false, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Messages != 0 {
+		t.Errorf("fila principal com %d mensagens; esperava 0", q.Messages)
+	}
+}
+
+func TestConsumidor_LentoEsperaAntesDeProcessar(t *testing.T) {
+	const lento = 400 * time.Millisecond
+	a := novoAmbiente(t)
+	rec := &registrador{real: a.est}
+	a.iniciarConfig(t, rec, func(c *consumidor.Config) { c.Lento = lento })
+
+	inicio := time.Now()
+	a.publicar(t, aviso(3, 2, 1))
+	a.esperarVersao(t, 3, 1, 2)
+
+	c := rec.copia()
+	if len(c) != 1 {
+		t.Fatalf("o aplicador foi chamado %d vezes; esperava 1", len(c))
+	}
+	if demora := c[0].quando.Sub(inicio); demora < lento {
+		t.Errorf("processou após %v; esperava ao menos %v de espera", demora, lento)
+	}
 }

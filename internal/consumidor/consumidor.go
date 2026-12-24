@@ -44,12 +44,24 @@ type Config struct {
 	// ATENÇÃO: o TTL é argumento da fila. Mudar os valores com as filas já criadas
 	// no broker dá PRECONDITION_FAILED: apague as filas "<fila>.espera.*" antes.
 	Esperas []time.Duration
+
+	// Modos de defeito, para testar o hub contra um canal que se comporta mal.
+	// Lento: espera esta duração antes de processar cada mensagem (canal com API lenta;
+	// a fila cresce e o prefetch limita quantas ficam em andamento).
+	Lento time.Duration
+	// Duplica: depois de processar, entrega a mesma mensagem (mesmo message_id e corpo)
+	// uma segunda vez. A cópia leva o header x-duplicata e não é duplicada de novo, então
+	// não há laço. A idempotência por versão tem de absorver a cópia.
+	Duplica bool
 }
 
 // EsperasPadrao: 1s, 5s e 30s (3 retries, 4 tentativas no total).
 var EsperasPadrao = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second}
 
-const headerTentativa = "x-tentativa"
+const (
+	headerTentativa = "x-tentativa"
+	headerDuplicata = "x-duplicata"
+)
 
 func nomeEspera(fila string, n int) string { return fmt.Sprintf("%s.espera.%d", fila, n) }
 
@@ -185,12 +197,13 @@ func tentativa(d amqp.Delivery) int {
 
 // reagendar copia a mensagem para a próxima fila de espera e só volta quando o
 // broker confirmou o recebimento.
-func reagendar(ctx context.Context, cfg Config, ch *amqp.Channel, d amqp.Delivery, proxima int) error {
-	conf, err := ch.PublishWithDeferredConfirmWithContext(ctx, "", nomeEspera(cfg.Fila, proxima-1), false, false, amqp.Publishing{
+// publicar manda a mensagem para a fila (pela exchange padrão) e espera o confirm do broker.
+func publicar(ctx context.Context, ch *amqp.Channel, fila string, d amqp.Delivery, headers amqp.Table) error {
+	conf, err := ch.PublishWithDeferredConfirmWithContext(ctx, "", fila, false, false, amqp.Publishing{
 		ContentType:  d.ContentType,
 		DeliveryMode: amqp.Persistent,
 		MessageId:    d.MessageId,
-		Headers:      amqp.Table{headerTentativa: int32(proxima)},
+		Headers:      headers,
 		Body:         d.Body,
 	})
 	if err != nil {
@@ -201,12 +214,30 @@ func reagendar(ctx context.Context, cfg Config, ch *amqp.Channel, d amqp.Deliver
 		return err
 	}
 	if !ok {
-		return errors.New("o broker não confirmou a mensagem na fila de espera")
+		return errors.New("o broker não confirmou a mensagem")
 	}
 	return nil
 }
 
+func reagendar(ctx context.Context, cfg Config, ch *amqp.Channel, d amqp.Delivery, proxima int) error {
+	return publicar(ctx, ch, nomeEspera(cfg.Fila, proxima-1), d, amqp.Table{headerTentativa: int32(proxima)})
+}
+
+// ehDuplicata diz se a entrega já é a cópia criada pelo modo Duplica.
+func ehDuplicata(d amqp.Delivery) bool {
+	v, _ := d.Headers[headerDuplicata].(bool)
+	return v
+}
+
 func tratar(ctx context.Context, cfg Config, ch *amqp.Channel, ap Aplicador, d amqp.Delivery) {
+	if cfg.Lento > 0 {
+		select {
+		case <-time.After(cfg.Lento):
+		case <-ctx.Done():
+			_ = d.Nack(false, true) // desligando no meio da espera: devolve, nada se perde
+			return
+		}
+	}
 	av, err := decodificar(d.Body)
 	if err != nil {
 		slog.Warn("aviso inválido, enviando para a fila de mortas", "message_id", d.MessageId, "erro", err)
@@ -238,6 +269,14 @@ func tratar(ctx context.Context, cfg Config, ch *amqp.Channel, ap Aplicador, d a
 		slog.Info("saldo aplicado", "produto_id", av.ProdutoID, "disponivel", av.Disponivel, "versao", av.Versao, "message_id", d.MessageId)
 	} else {
 		slog.Info("ignorado (repetido ou antigo)", "produto_id", av.ProdutoID, "versao", av.Versao, "message_id", d.MessageId)
+	}
+	if cfg.Duplica && !ehDuplicata(d) {
+		// Falhar em duplicar não é erro do negócio: é só um defeito simulado.
+		if err := publicar(ctx, ch, cfg.Fila, d, amqp.Table{headerDuplicata: true}); err != nil {
+			slog.Warn("não consegui duplicar a entrega", "message_id", d.MessageId, "erro", err)
+		} else {
+			slog.Info("entrega duplicada de propósito", "message_id", d.MessageId)
+		}
 	}
 	_ = d.Ack(false)
 }

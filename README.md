@@ -45,8 +45,20 @@ RABBITMQ_URL=amqp://guest:guest@localhost:5672/ REDIS_URL=redis://localhost:6379
 ```
 
 ## Estado
-Consumidor idempotente com Redis, retry com espera crescente e fila de mortas. Ainda
-faltam os modos "lento" e "que duplica".
+Consumidor idempotente com Redis, retry com espera crescente, fila de mortas e os dois
+modos de canal com defeito (lento e que duplica). Veja a seção abaixo.
+
+## Canal com defeito (modos de teste)
+Para testar o hub contra um canal que se comporta mal. Ambos vêm desligados.
+
+| Variável | Chart | O que faz | O que mostra |
+|---|---|---|---|
+| `LENTO=2s` | `lento: "2s"` | espera esse tempo antes de processar cada mensagem | a fila cresce no RabbitMQ (o prefetch limita as em andamento); o saldo do canal fica atrasado |
+| `DUPLICA=true` | `duplica: true` | depois de processar, entrega a mesma mensagem (mesmo `message_id`) uma segunda vez | a idempotência por versão ignora a cópia (log `ignorado (repetido ou antigo)`) |
+
+A cópia leva o header `x-duplicata` e **não é duplicada de novo**, então não há laço (um teste
+de mutação confirmou: sem essa trava o aplicador foi chamado 264 vezes em 0,7s). Se o
+desligamento chegar no meio da espera do modo lento, a mensagem é devolvida à fila.
 
 ## Regras do repositório
 - Todas as GitHub Actions fixadas por hash de commit (verificado no CI).
